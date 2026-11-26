@@ -19,6 +19,7 @@ const UI = (() => {
       say: $('say'), sayK: $('say-k'), sayV: $('say-v'), cut: $('cut'), jump: $('jump'), tuck: $('tuck'),
       pause: $('pause'), pauseS: $('pause-s'), pauseT: $('pause-t'), steer: $('steer'), steerV: $('steer-v'), chg: $('chg'),
       clk: $('clock'), clkT: $('clk-t'), clkS: $('clk-s'), clkG: $('clk-g') };
+    el.trick = $('trick'); el.trickK = $('trick-k'); el.trickV = $('trick-v'); el.trickS = $('trick-s');
     // developer mode (?dev, or a path ending in /dev; never in the 小红书 build). The time, the weather, the encounters and the versions
     // are only there. Taken out of the tree, not merely hidden, so a normal player cannot reach them.
     U.dev = !(self.COLD_SMOKE && self.COLD_SMOKE.noDev) && (typeof DEV !== 'undefined' && DEV);
@@ -94,18 +95,21 @@ const UI = (() => {
   };
   // (the title's line of controls, and the controls page: with fore/aft on (Variants 'fa' b) up and down are the shovels and the tails, the tuck is Shift)
   const faOn = () => typeof Variants !== 'undefined' && Variants.val.fa === 'b';
+  const boardOn = () => typeof Variants !== 'undefined' && Variants.val.ride === 'b';
   function howText() {
-    const hh = U.hh, framed = U.framed, fa = faOn(); el.app.classList.toggle('fa', fa);
+    const hh = U.hh, framed = U.framed, fa = faOn(), board = boardOn(); el.app.classList.toggle('fa', fa);
     /*native{*/if (self.COLD_SMOKE?.spatial) { el.how.textContent = T('选择沉浸模式，或按手柄 Y 进入 · A 出发 / 起跳 · RT 加速') + ' · ' + T('LB / RB 换视角 · X 拍照'); return; }
     /*}native*/if (!hh) {
+      if (board) { el.how.textContent = T('单板模式：刻滑、板头/板尾平花、起跳与指定 Combo'); return; }
       el.how.textContent = T(fa ? '← → 转弯 · 转弯时按 ↓ 压刃拐急 · ↑ 搓雪减速 · 空格 跳 · Shift 加速' : '← → 或 A D 转弯 · 空格 跳 · ↓ 或 S 加速');
       return;
     }
-    const steering = fa ? '按住屏幕，左右拖转弯，转弯时往下拖压刃拐急，往上拖搓雪减速' : framed ? '按住屏幕左右拖动转弯' : '倾斜手机或按住屏幕左右拖动转弯';
+    const steering = board ? '单板模式：刻滑、板头/板尾平花、起跳与指定 Combo'
+      : fa ? '按住屏幕，左右拖转弯，转弯时往下拖压刃拐急，往上拖搓雪减速' : framed ? '按住屏幕左右拖动转弯' : '倾斜手机或按住屏幕左右拖动转弯';
     const actions = /*native{*/self.COLD_SMOKE?.nativeWindow ? '下方按钮起跳和加速' : /*}native*/'右下角 跳 / 加速';
     el.how.textContent = T(steering) + ' · ' + T(actions);
   }
-  if (typeof Variants !== 'undefined') Variants.on(n => { if (n === 'fa' && el) howText(); });
+  if (typeof Variants !== 'undefined') Variants.on(n => { if ((n === 'fa' || n === 'ride') && el) howText(); });
   // the gold of the interface: a, the start button and the picked chip filled amber (as delivered); b, a hairline of gold round dark glass, the
   // way the rest of the interface wears it (the clock's rule, the view cards). The owner: the identity is the thin gold line, filled gold looked bad
   if (typeof Variants !== 'undefined') Variants.def('gold', '金色按钮', [['a', '实心'], ['b', '细描边']], 'b');
@@ -153,8 +157,8 @@ const UI = (() => {
   };
   function showHint(kind) {
     U.hintKind = kind; el.hint.className = kind + ' on';
-    el.hintT.textContent = T(kind === 'tilt' ? '像握方向盘一样倾斜手机' : kind === 'drag' ? '按住屏幕，左右拖动' : kind === 'pace' ? '连着转弯，把雪扬起来'
-      : kind === 'moves' ? (U.hh ? '按住「跳」蓄力，松开起跳' : faOn() ? '转弯时按住 ↓ 压刃拐急 · ↑ 搓雪减速 · 空格 跳' : '空格 跳（按住蓄力） · ↓ 加速') : '← →  或  A D  转弯');
+    el.hintT.textContent = T(kind === 'tilt' ? '像握方向盘一样倾斜手机' : kind === 'drag' ? '按住屏幕，左右拖动' : kind === 'pace' ? (boardOn() ? '把平花接进刻滑或腾空，触发指定 Combo' : '连着转弯，把雪扬起来')
+      : kind === 'moves' ? (U.hh ? '按住「跳」蓄力，松开起跳' : boardOn() ? '尝试 Nose Press、Tail Butter、Deep Carve' : faOn() ? '转弯时按住 ↓ 压刃拐急 · ↑ 搓雪减速 · 空格 跳' : '空格 跳（按住蓄力） · ↓ 加速') : boardOn() ? '用刻滑、压板头/板尾做出动作' : '← →  或  A D  转弯');
   }
   // per displayed frame
   U.frame = function (dt) {
@@ -184,6 +188,7 @@ const UI = (() => {
       segHold(el.app.classList.contains('short') && !el.app.classList.contains('desk') ? 2.5 : 3.6);
     }
     spFrame(dt);
+    if (typeof Tricks !== 'undefined' && Tricks) trickFrame(dt);
     // numbers, ten times a second
     U.acc += dt; if (U.acc < 0.1) return; U.acc = 0;
     const kmh = Math.round(Math.hypot(S.v[0], S.v[1], S.v[2]) * 3.6), drop = Math.max(0, Math.round(Game.drop));
@@ -250,6 +255,7 @@ const UI = (() => {
   // 出发: a new run (the bests of each kind stay)
   function newRun() {
     Object.assign(SP, { run: freshRun(), cur: null, res: null, segT: -1, day: null, dayQ: null, days: 1, clock: null });
+    if (typeof Tricks !== 'undefined' && Tricks.reset) Tricks.reset();
     el.day.classList.remove('on', 'held'); el.seg.classList.remove('res'); el.app.classList.remove('res', 'daycard', 'dayright');
   }
   // the skier has been put somewhere else: what was being measured goes, and so does a result not yet shown
@@ -329,6 +335,15 @@ const UI = (() => {
     // the day card when its hour comes: once the name of a run is out of the way (eight seconds at the most), never over it
     if (SP.dayQ && !SP.day) { SP.dayQ.w += dt; if (SP.segT <= -1 || SP.dayQ.w > 8) { dayShow(SP.dayQ); SP.dayQ = null; } }
     if (SP.day) dayFrame(dt);
+  }
+  function trickFrame(dt) {
+    if (!el.trick) return;
+    const tr = Tricks.view ? Tricks.view() : null;
+    if (!tr || tr.t <= 0) { el.trick.classList.remove('on'); return; }
+    el.trickK.textContent = T(tr.kind || 'COMBO');
+    el.trickV.textContent = T((tr.kind === 'COMBO' && tr.chain) ? tr.chain : tr.name || '');
+    el.trickS.textContent = tr.combo > 1 ? '×' + tr.combo.toFixed(1) + ' · ' + Math.round(tr.score).toLocaleString('en-US') : Math.round(tr.score).toLocaleString('en-US');
+    el.trick.classList.add('on');
   }
   // 陡坡 · 28.4 s · 132 km/h ▲ · 飞行 38 m
   // the card of a run: its number and its name (in English the name is the big line, and the number stands alone over it)
@@ -563,7 +578,7 @@ const UI = (() => {
   // ---- the versions the owner picks between: their own page of the menu, not part of the game. One row for each choice in Variants, in
   // groups (a choice this list does not know yet goes under 新加的), the current version filled, the recommended one marked with a grain of
   // amber. A press switches at once (each module eases its own change); 恢复推荐 puts every choice back to the recommended version
-  const VGROUP = [['实验室人物（11 月 17 日）', ['rider', 'ride', 'rski', 'rboard', 'rtski', 'rtboard']], ['画面与音乐（11 月 16 日评审）', ['glint', 'gold', 'tbtn', 'nebday', 'nebnight', 'mlevel', 'tmusic', 'lsnow', 'plume', 'wbal', 'vary']], ['性能（11 月 17 日）', ['pslice', 'govjs', 'mbtap', 'patchd', 'bootq', 'tcull']], ['人物动作（11 月 16 日评审）', ['mo1', 'medge', 'mo2', 'mo3', 'mo4', 'land', 'kring']], ['镜头', ['cam', 'wood', 'shots', 'tips', 'fptuck', 'edge', 'chatter', 'buffet']], ['人物与动作', ['body', 'cloth', 'poles', 'motion']],
+  const VGROUP = [['实验室人物（11 月 17 日）', ['rider', 'rski', 'rboard', 'rtski', 'rtboard']], ['画面与音乐（11 月 16 日评审）', ['glint', 'gold', 'tbtn', 'nebday', 'nebnight', 'mlevel', 'tmusic', 'lsnow', 'plume', 'wbal', 'vary']], ['性能（11 月 17 日）', ['pslice', 'govjs', 'mbtap', 'patchd', 'bootq', 'tcull']], ['人物动作（11 月 16 日评审）', ['mo1', 'medge', 'mo2', 'mo3', 'mo4', 'land', 'kring']], ['镜头', ['cam', 'wood', 'shots', 'tips', 'fptuck', 'edge', 'chatter', 'buffet']], ['人物与动作', ['ride', 'body', 'cloth', 'poles', 'motion']],
     ['画面', ['ghost', 'hi', 'nspray', 'nsky', 'cu']], ['雪', ['spray', 'curtain', 'sparkle', 'clumps', 'lens', 'pdepth', 'drift']], ['场景与天气', ['tpass', 'tgrain', 'tvar', 'rock', 'moon', 'aurora', 'snow', 'rtree', 'flag', 'sink', 'wind']], ['手感', ['keys']]];
   let vSig = null, wxSig = null;
   const varMod = () => { try { return typeof Variants !== 'undefined' && Variants && Array.isArray(Variants.defs) ? Variants : null; } catch (e) { return null; } };

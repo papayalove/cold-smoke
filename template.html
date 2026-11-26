@@ -125,6 +125,12 @@ body { background: var(--ink); color: var(--snow); overflow: hidden; overscroll-
 /* (meanwhile the hint and the toast under the card step down to make room, and come back once it has gone) */
 #app.wide.res #hint { transform: translate(-10px, var(--rh)); } #app.wide.res #hint.on { transform: translateY(var(--rh)); }
 #app.res #say { transform: translate(-10px, var(--rh)); } #app.res #say.on { transform: translateY(var(--rh)); }
+#trick { position: absolute; left: var(--gl); bottom: calc(var(--gb) + var(--spd) + 66px); max-width: min(420px, calc(var(--cw) - var(--gl) - var(--gr))); opacity: 0; transform: translateY(8px); transition: opacity .35s ease, transform .55s cubic-bezier(.2, .6, .2, 1); text-shadow: 0 1px 16px rgba(5, 8, 13, .65); }
+#trick.on { opacity: 1; transform: none; }
+#trick small { display: block; font-family: var(--f-lat); font-weight: 500; font-size: 10px; letter-spacing: .34em; color: var(--sun); }
+#trick b { display: block; margin-top: 5px; font-family: var(--f-song); font-weight: 300; font-size: clamp(18px, 4vmin, 28px); line-height: 1.1; letter-spacing: .22em; }
+#trick span { display: block; margin-top: 5px; font-family: var(--f-lat); font-size: 12px; letter-spacing: .14em; color: var(--dim); }
+#app.wide.res #trick { transform: translateY(calc(var(--rh) + 8px)); } #app.wide.res #trick.on { transform: translateY(var(--rh)); }
 /* ---- the day card, at sunset and at sunrise: the run so far, set like a film title. On a desk in the lower left above the speed, under the
    horizon where the sun is; held in the hands up in the left column (see below). Line by line it comes in, the figures run up to
    their values, and after five seconds it goes the way it came */
@@ -493,6 +499,7 @@ body { background: var(--ink); color: var(--snow); overflow: hidden; overscroll-
     <div id="seg"><small id="seg-en"></small><b id="seg-cn"></b><div class="split"><p id="split"></p></div></div>
     <div id="hint"><i></i><span id="hint-t"></span></div>
     <div class="spd"><b id="spd">0</b><span class="unit">KM/H<em id="drop2"></em></span><span class="tach"><i id="tach"></i></span></div>
+    <div id="trick" aria-live="polite"><small id="trick-k"></small><b id="trick-v"></b><span id="trick-s"></span></div>
     <div class="drop"><b id="drop">0</b><span class="unit">落差 M</span></div>
     <div id="clock"><div class="t"><svg id="clk-g" viewBox="0 0 16 16" aria-hidden="true"></svg><b id="clk-t">10:19</b></div><small class="sub" id="clk-s">小雪 · 上午</small></div>
     <div id="day"><small class="k" id="day-k"></small><b class="t" id="day-t"></b><i class="rule"></i><div class="fs" id="day-f"></div><small class="rk" id="day-r"></small></div>

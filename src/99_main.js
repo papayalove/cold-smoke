@@ -198,6 +198,7 @@ function tick(dt, draw) {
   Sky.updatePlane(App.t, dt, cp, Render.cam.fwd);
   Weather.update(dt);                                                   // clear, light or heavy snow: its clouds, wind, sun and lightning (05b_weather.js)
   Feel.update(dt);                                                     // speed in the lens, snow on the glass, the air of this run (reads Game.events: keep above the loop that clears them)
+  if (typeof Tricks !== 'undefined' && Tricks.tick) Tricks.tick(dt);
   Render.computeGlobals(App.t, dt, st);
   for (const ev of Game.events) {
     Sound.event(ev);

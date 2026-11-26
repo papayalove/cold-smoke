@@ -15,11 +15,10 @@
 // the skier does) and turned a quarter turn into the figure's space at the end.
 const Board = (() => {
   const VS = typeof Variants !== 'undefined' ? Variants : null;
-  if (VS) VS.def('ride', '滑具', [['a', '双板'], ['b', '单板']], 'a');
-  // (the owner, 2026-11-16: the board is for developer mode only for now. Without ?dev (or a path ending in /dev; never in the 小红书 build) it is
-  // skis, whatever an address or an earlier pick in this browser asks for)
-  { let dev = false; try { dev = !(self.COLD_SMOKE && self.COLD_SMOKE.noDev) && (/[?&]dev(=|&|$)/.test(location.search) || /\/dev\/?$/.test(location.pathname) || !!(self.COLD_SMOKE && self.COLD_SMOKE.dev)); } catch (e) { }
-    if (VS && !dev) VS.val.ride = 'a'; }
+  if (VS) {
+    VS.def('ride', '滑具', [['a', '双板'], ['b', '单板']], 'b');
+    try { if (!/[?&]v-ride=/.test(location.search)) VS.val.ride = 'b'; } catch (e) { VS.val.ride = 'b'; }
+  }
   const BD = { len: 1.56, hw: 0.13, waist: 0.128, half: 0.25, kickN: 0.085, kickT: 0.065, run: 0.58, th: 0.013, yawF: -0.26, yawB: 0.15 };   // board (m), half the stance, binding angles (rad, + toward the tail)
   const K = Skier, L = K.LEN, basis = K.basis, ik2 = K.ik2, frameXY = K.frameXY, fr = K.fr, B = K.B;
   // the quarter turn: rider space (x, y, z) -> figure space (-z, y, x)
@@ -29,46 +28,66 @@ const Board = (() => {
 
   function solve(p, sec) {
     sec = sec || K.SEC0;
-    const lean = p.lean || 0, edge = p.edge || 0, tuck = sat(p.tuck || 0), air = sat(p.air || 0), fa = clamp(p.fa || 0, -1, 1), sep = p.sep || 0;
+    const lean = p.lean || 0, edge = p.edge || 0, tuck = sat(p.tuck || 0), air = sat(p.air || 0), fa = clamp(p.fa || 0, -1, 1), press = sat(Math.abs(fa)), nose = Math.max(0, fa), tail = Math.max(0, -fa), sep = p.sep || 0;
+    const sw = p.sw ? 1 : 0, faceSide = sw ? 1 : -1, frontSide = sw ? 1 : -1, shapeLean = sw ? -lean : lean;
     const gL = smooth(0, 1, p.grabL || 0), gR = smooth(0, 1, p.grabR || 0), gM = Math.max(gL, gR), id = sec.idle || null;
-    const ts = smooth(0.04, 0.75, lean), hs = smooth(0.04, 0.75, -lean);      // how far into a toeside / heelside turn
+    // q.yaw has already reversed the board's local lean in switch. Undo that reversal only for
+    // anatomical pose selection, so the same world-side carve uses the regular stance's bend.
+    const ts = smooth(0.04, 0.75, shapeLean), hs = smooth(0.04, 0.75, -shapeLean);      // how far into a toeside / heelside turn
+    const edgeMag = Math.abs(edge || lean), carve = smooth(0.10, 0.72, edgeMag), lay = smooth(0.72, 1.06, edgeMag) * (1 - air) * (1 - gM);
+    const touch = smoother(0.62, 1.08, edgeMag) * (1 - air) * (1 - gM), layCatch = smoother(0.84, 1.10, edgeMag) * (1 - air) * (1 - gM);
     const J = {}, F = new Array(K.NB);
     // ---- the board: rolled onto its edge (toes down = forward in rider space), the nose lifted in deep snow; the edge stays on the snow
-    const nu = clamp(((p.tipL || 0) + (p.tipR || 0)) * 0.5, -0.05, 0.3);
+    const nu = clamp(((p.tipL || 0) + (p.tipR || 0)) * 0.5 + 0.13 * tail - 0.13 * nose, -0.20, 0.24);
     const bb = basis(0, edge, nu), O = [0, BD.hw * Math.abs(Math.sin(edge)), 0];
     const fbL = yawIn(bb, BD.yawF), fbR = yawIn(bb, BD.yawB);
     J.footL = v3.mad(O, bb.X, -BD.half); J.footR = v3.mad(O, bb.X, BD.half);
     J.ankleL = v3.mad(J.footL, fbL.Y, L.ankle); J.ankleR = v3.mad(J.footR, fbR.Y, L.ankle);
     // ---- legs folded: the game's crouch, deeper for a tuck, drawn up in the air, all the way for a grab
     let c = sat(p.crouch == null ? 0.21 : p.crouch);
-    c = Math.max(c, 0.42 * tuck); c = lerp(c, Math.max(c, 0.5), air * 0.7); c = lerp(c, 0.9, gM);
+    c = Math.max(0.72 * c, 0.42 * tuck, 0.10 + 0.08 * press, 0.18 + 0.28 * lay + 0.12 * layCatch); c = lerp(c, Math.max(c, 0.5), air * 0.7); c = lerp(c, 0.9, gM);
     // ---- trunk first (its tilt does not hang on where the hips are): an athletic stance, chest a little forward over the knees; on the toes it
     // goes over with the lean, on the heels it leans back with it but less than the legs (the chest stays over the seat, it does not fold down)
-    const hinge = 0.16 + 0.24 * c + (lean > 0 ? 0.50 * lean : 0.42 * lean) + 0.55 * tuck + 0.25 * gM + (id ? id.up : 0);
-    const up2 = Math.min(hinge * 1.08 + 0.05 - 0.035 * (id ? id.br : 0), 1.6), rollT = -0.10 * fa + (id ? id.sx : 0);
-    const yawP = -0.28 + 0.25 * sep, yawC = -0.40 + 0.35 * sep + (id ? id.ty : 0);
-    let pb = basis(yawP, clamp(hinge * 0.55, -0.3, 0.9), -0.08 * fa);
+    const toe = Math.max(0, shapeLean), heel = Math.max(0, -shapeLean), toeLay = lay * ts;
+    const hinge = 0.14 + 0.18 * c + 0.16 * toe + 0.36 * heel + 0.55 * tuck + 0.25 * gM + 0.04 * press + 0.06 * lay + (id ? id.up : 0);
+    const layRoll = sign(shapeLean || edge || 1) * (0.25 * lay + 0.55 * touch + 0.20 * layCatch);
+    const up2 = Math.min(hinge * (toe > 0 ? 0.62 : 1.02) + 0.09 + 0.06 * lay + 0.04 * layCatch - 0.035 * (id ? id.br : 0), 1.6), rollT = -0.16 * fa + layRoll + (id ? id.sx : 0);
+    const open = smooth(0.04, 0.34, Math.abs(edge || lean)) * (1 - air) * (1 - gM);
+    // Switch uses the regular stance's exact pelvis/chest angles reflected about the board centreline.
+    // Keeping a separate, shallower switch pose makes the pelvis lag behind the chest and folds the rider
+    // as the carve opens. Only the lead side changes; the pose itself keeps the same shape on either stance.
+    const yawP = faceSide * (lerp(0.28, 1.02, open) - 0.06 * sep - 0.08 * fa);
+    const yawC = faceSide * (lerp(0.40, PI / 2, open) - 0.06 * sep - 0.12 * fa - (id ? id.ty : 0));
+    let pb = basis(yawP, clamp(hinge * 0.46 + 0.10 * lay, -0.3, 0.9), -0.13 * fa + 0.12 * lay * sign(shapeLean || edge || 1));
     let t1 = basis((yawP + yawC) * 0.5, hinge, rollT), t2 = basis(yawC, up2, rollT * 0.8);
     // (人物动作 b, 08f_labmo.js: the lab's board turn sets the pelvis, the trunk, the head and the arms, faded in by lab.w; the board, the
     // feet and the knees over the toes stay this solver's)
-    const LB = sec.labB; if (LB && LB.w > 0) { pb = LabMo.mixB(pb, LB.pb, LB.w); t1 = LabMo.mixB(t1, LB.t1, LB.w); t2 = LabMo.mixB(t2, LB.t2, LB.w); }
+    // labB is authored in regular rider space. Blending it directly into a switched skeleton pulls
+    // the chest back across the pelvis, so switch keeps the same procedural pose without that crossfade.
+    const LB = sec.labB, lbw = LB && LB.w > 0 ? LB.w * (1 - sw) : 0; if (lbw > 0) { pb = LabMo.mixB(pb, LB.pb, lbw); t1 = LabMo.mixB(t1, LB.t1, lbw); t2 = LabMo.mixB(t2, LB.t2, lbw); }
+    if (open > 0.01 && typeof LabMo !== 'undefined') {
+      const yp = faceSide * (1.02 - 0.06 * sep - 0.08 * fa), yc = faceSide * (PI / 2 - 0.06 * sep - 0.12 * fa - (id ? id.ty : 0)), openPitch = hinge - 0.18 * toeLay;
+      pb = LabMo.mixB(pb, basis(yp, clamp(openPitch * 0.42 + 0.10 * lay + 0.08 * layCatch, -0.3, 0.9), -0.13 * fa + layRoll * 0.85), open);
+      t1 = LabMo.mixB(t1, basis((yp + yc) * 0.5, openPitch, rollT), open);
+      t2 = LabMo.mixB(t2, basis(yc, up2, rollT * 0.8), open);
+    }
     const oC = v3.mul(t1.Y, L.spine), oN = v3.add(oC, v3.mul(t2.Y, L.chest));      // chest and neck from the pelvis
     // ---- pelvis: placed so that the body's centre of mass sits on the line from the board's edge leaned over by the lean (toward the toes is
     // -z), and over the nose or the tail by fore/aft. Masses, roughly: legs 0.30 (half of it at the hips), pelvis 0.15, trunk 0.35 at the chest,
     // head and arms 0.20 at the neck. Height: legs well bent, knees soft (a board is ridden lower than skis)
-    const aM = v3.lerp(J.ankleL, J.ankleR, 0.5), up = v3.add(v3.mul(oC, 0.35), v3.mul(oN, 0.20));
-    let H = 0.875 - 0.30 * c - 0.04 * Math.abs(lean) - 0.05 * tuck, pel, hipL, hipR;
+    const aM = v3.lerp(J.ankleL, J.ankleR, 0.5), up = v3.add(v3.mul(oC, 0.35), v3.mul(oN, 0.20)), shift = -0.22 * fa, counter = 0.10 * fa;
+    let H = 0.900 - 0.24 * c - 0.025 * Math.abs(lean) - 0.05 * tuck - 0.070 * lay - 0.32 * layCatch, pel, hipL, hipR;
     for (let it = 0; it < 10; it++) {
       const cy = 0.85 * H + up[1] + 0.15 * aM[1];                         // height of the centre of mass
-      const tz = -Math.tan(clamp(lean, -1.25, 1.25)) * (cy - O[1]), tx = -0.07 * fa;
+      const tz = -Math.tan(clamp(lean, -1.25, 1.25)) * (cy - O[1]), tx = shift;
       pel = [(tx - up[0] - 0.15 * aM[0]) / 0.85, H, (tz - up[2] - 0.15 * aM[2]) / 0.85];
       hipL = v3.add(v3.mad(pel, pb.X, -L.hipW), v3.mul(pb.Y, -L.hipD)); hipR = v3.add(v3.mad(pel, pb.X, L.hipW), v3.mul(pb.Y, -L.hipD));
       const over = Math.max(v3.len(v3.sub(hipL, J.ankleL)), v3.len(v3.sub(hipR, J.ankleR))) - (L.thigh + L.shin) * 0.96;
       if (over <= -0.02) break; H -= (over >= 0.02 ? over : (over + 0.02) * (over + 0.02) / 0.08) * 1.1;
     }
-    if (LB && LB.w > 0) {
-      const lp = v3.add(aM, v3.mul(LB.pel, LabMo.LEG)); lp[1] += -0.30 * (c - LB.cref); lp[0] += -0.07 * fa; lp[1] += (pel[1] - lp[1]) * Math.min(1, Math.max(0, p.drive || 0));
-      pel = v3.lerp(pel, lp, LB.w);
+    if (lbw > 0) {
+      const lp = v3.add(aM, v3.mul(LB.pel, LabMo.LEG)); lp[1] += -0.24 * (c - LB.cref) - 0.070 * lay - 0.32 * layCatch; lp[0] += shift; lp[1] += (pel[1] - lp[1]) * Math.min(1, Math.max(0, p.drive || 0));
+      pel = v3.lerp(pel, lp, lbw);
       for (let it = 0; it < 3; it++) {
         hipL = v3.add(v3.mad(pel, pb.X, -L.hipW), v3.mul(pb.Y, -L.hipD)); hipR = v3.add(v3.mad(pel, pb.X, L.hipW), v3.mul(pb.Y, -L.hipD));
         const over = Math.max(v3.len(v3.sub(hipL, J.ankleL)), v3.len(v3.sub(hipR, J.ankleR))) - (L.thigh + L.shin) * 0.97;
@@ -78,14 +97,19 @@ const Board = (() => {
     J.pelvis = pel; J.hipL = hipL; J.hipR = hipR;
     // knees: over the toes of their own boot (the bindings are turned out, so the knees part a little)
     // (on the toes the whole leg leans out over the toe edge: the knee bends up off that line, not down toward the snow, or it reads as kneeling)
-    const kA = 0.9 * Math.max(lean, 0), kneeDir = (fb, sx) => v3.norm(v3.add(v3.mul(fb.Z, -Math.cos(kA)), [sx, 0.1 + Math.sin(kA), 0]));
-    J.kneeL = ik2(hipL, J.ankleL, L.thigh, L.shin, kneeDir(fbL, -0.10)); J.kneeR = ik2(hipR, J.ankleR, L.thigh, L.shin, kneeDir(fbR, 0.10));
+    const kA = 0.9 * Math.max(shapeLean, 0), toeDir = v3.mul(bb.Z, -1), kneeDir = (fb, sx, aft) => {
+      const along = v3.mul(bb.X, sx + 0.18 * aft);
+      const toe = v3.mul(toeDir, 0.92 + Math.sin(kA) + 0.18 * Math.max(0, -shapeLean));
+      return v3.norm(v3.add(v3.add(toe, along), [0, 0.16 + 0.04 * c, 0]));
+    };
+    J.kneeL = ik2(hipL, J.ankleL, L.thigh, L.shin, kneeDir(fbL, -0.10, -fa)); J.kneeR = ik2(hipR, J.ankleR, L.thigh, L.shin, kneeDir(fbR, 0.10, fa));
     J.kneeRawL = J.kneeL; J.kneeRawR = J.kneeR;
-    J.chest = v3.add(pel, oC); J.neck = v3.add(pel, oN);
+    J.chest = v3.add(v3.add(pel, oC), v3.mul(bb.X, shift * 0.35 + counter + 0.04 * lay)); J.neck = v3.add(v3.add(pel, oN), v3.mul(bb.X, shift * 0.45 + counter + 0.05 * lay));
     J.shL = v3.add(v3.mad(J.neck, t2.X, -L.shW), v3.mul(t2.Y, -L.shD)); J.shR = v3.add(v3.mad(J.neck, t2.X, L.shW), v3.mul(t2.Y, -L.shD));
     // head: eyes level, looking down the run over the front shoulder (more round toward the nose on the heels, more toward the toes on the toes)
-    const yawH = -1.12 + 0.18 * ts - 0.15 * hs + (p.headYaw || 0) * 0.5 + (id ? id.hy : 0), hp = Math.max(0.10 + 0.08 * c + (id ? id.hp : 0), up2 - 1.0);
-    let hb = basis(yawH, hp, 0.04 * fa); if (LB && LB.w > 0) hb = LabMo.mixB(hb, LB.hb, LB.w);
+    const lookH = lerp(1.08, 1.50, open) - 0.08 * ts + 0.04 * hs - 0.08 * lay * sign(lean || edge || 1) - 0.14 * fa;
+    const yawH = faceSide * (lookH - (id ? id.hy : 0)) + (p.headYaw || 0) * 0.5, hp = Math.max(0.10 + 0.06 * c + 0.08 * lay + (id ? id.hp : 0), up2 - 1.0);
+    let hb = basis(yawH, hp, 0.08 * fa); if (lbw > 0) hb = LabMo.mixB(hb, LB.hb, lbw);
     const nY = v3.norm(v3.add(t2.Y, hb.Y));
     J.skull = v3.mad(J.neck, nY, L.neck); J.head = v3.add(v3.mad(J.skull, hb.Y, L.head), v3.mul(hb.Z, -0.015));
     // ---- hands: relaxed, the front one out toward the nose, the back one by the back hip; low and ahead on the toes, reaching forward on the
@@ -96,19 +120,39 @@ const Board = (() => {
       // (as riders in Steep and on real slopes carry them: arms long and loose, elbows only soft, hands down at hip height and a little out from
       // the body; the front hand leads, over the front knee toward the nose, the back one hangs by the back hip. On the toes both go low and
       // ahead over the toe edge; on the heels they reach forward over the toes to hold the seat's weight; in the air they open out for balance)
-      let o = side < 0 ? [-0.24, -0.50, -0.13] : [0.12, -0.55, -0.03];
-      o = v3.add(o, v3.mul(side < 0 ? [-0.06, -0.06, -0.12] : [0.02, -0.04, -0.10], ts));
-      o = v3.add(o, v3.mul(side < 0 ? [0.06, 0.10, -0.24] : [-0.06, 0.12, -0.24], hs));
+      const front = side === frontSide;
+      let o = front ? [frontSide * 0.24, -0.50, -0.13] : [-frontSide * 0.12, -0.55, -0.03];
+      o[0] += shift * 0.9 + (front ? frontSide * 0.11 : -frontSide * 0.08) * nose + (front ? -frontSide * 0.08 : -frontSide * 0.12) * tail;
+      o[1] += 0.07 * press;
+      o = v3.add(o, v3.mul(front ? [frontSide * 0.06, -0.06, -0.12] : [-frontSide * 0.02, -0.04, -0.10], ts));
+      o = v3.add(o, v3.mul(front ? [-frontSide * 0.06, 0.10, -0.24] : [frontSide * 0.06, 0.12, -0.24], hs));
       o = v3.add(o, v3.mul(side < 0 ? [-0.20, 0.24, -0.02] : [0.22, 0.22, 0.06], air * (1 - gM)));
       o = v3.add(o, v3.mul([side < 0 ? 0.12 : -0.05, 0.05, -0.18], tuck));
       let t = v3.add(sh, fr(hl, o[0], o[1], o[2]));
+      const edgeSide = (lean || edge) >= 0 ? 1 : -1, touchSide = edgeSide > 0 ? 1 : -1, freeArm = side !== touchSide;
+      const reachK = carve * (freeArm ? 0.34 : 1) * (1 - air) * (1 - gM), snowK = touch * (freeArm ? 0.08 : 1);
+      if (reachK > 0) {
+        const out = v3.add(v3.mul(t2.X, side * (freeArm ? 0.62 : 0.45)), [0, -0.32 - 0.08 * lay, 0]);
+        let r = v3.add(sh, out);
+        if (snowK > 0) {
+          const snow = v3.add(sh, v3.mul(t2.X, side * (0.32 + 0.07 * snowK)));
+          snow[1] = lerp(sh[1] - 0.34 - 0.08 * lay, 0.025, snowK * snowK * snowK);
+          r = v3.lerp(r, snow, snowK);
+        }
+        t = v3.lerp(t, r, reachK);
+      }
       if (g > 0) t = v3.lerp(t, v3.add(O, fr(bb, side < 0 ? -0.36 : 0.0, 0.035, -BD.hw - 0.02)), g);
       const d0 = v3.sub(t, sh), dl = v3.len(d0); if (dl > reach) t = v3.mad(sh, d0, reach / dl);
-      const e = ik2(sh, t, L.uarm, L.farm + L.grip, fr(hl, side * 0.7, -0.2, 0.7));      // (the elbow out and back, never forward)
+      t[1] = Math.max(t[1], 0.018);
+      const ep = reachK > 0 ? (freeArm ? v3.norm(v3.add([0, -1, 0], v3.mul(t2.X, side * 0.55))) : [0, -1, 0]) : fr(hl, side * 0.7, -0.2, 0.7);
+      const e = ik2(sh, t, L.uarm, L.farm + L.grip, ep);
       return { w: t, e, d: v3.norm(fr(hl, side * 0.1, -1, -0.35)) };
     };
     const hL = hand(-1, gL), hR = hand(1, gR);
-    if (LB && LB.w > 0) for (let k = 0; k < 2; k++) { const h = k ? hR : hL, sh = k ? J.shR : J.shL, wa = LB.w * (1 - gM);
+    if (lbw > 0) for (let k = 0; k < 2; k++) { const h = k ? hR : hL, sh = k ? J.shR : J.shL;
+      // The sampled arm pose belongs to a forward-facing torso. Fade it out during carving
+      // on both sides so neither elbow is lifted back into the new, opened shoulder frame.
+      const wa = lbw * (1 - gM) * (1 - carve);
       const le = v3.mad(sh, LB.ua[k], L.uarm), lg = v3.mad(le, LB.fa[k], L.farm + L.grip);
       const e = v3.mad(sh, v3.norm(v3.sub(v3.lerp(h.e, le, wa), sh)), L.uarm); h.w = v3.mad(e, v3.norm(v3.sub(v3.lerp(h.w, lg, wa), e)), L.farm + L.grip); h.e = e; }
     J.gripL = hL.w; J.elbowL = hL.e; J.gripR = hR.w; J.elbowR = hR.e; J.poleDL = hL.d; J.poleDR = hR.d;
