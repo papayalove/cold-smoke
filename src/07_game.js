@@ -765,7 +765,7 @@ const Game = (() => {
   const switch180 = dir => ({ id: '180', dir, spin: true, n: 1, base: 0, amp: 1, min: 0.30, big: 2, k: 1, quick: true, holdSwitch: true });
   function flightReset() {
     Object.assign(fl, { air: false, on: false, t: 0, rem: 0, pred: 0, big: 0, w: 0, wV: 0, wu: 0, wuV: 0, plL: 0, plLV: 0, plR: 0, plRV: 0, kc: 0, kcV: 0, lipT: 9, lipAir: 0, lipAge: 9, prepL: 0, prepLV: 0, prep: 0, aK: 0, mL: 0, reach: 0, reachV: 0, soak: 0, soakV: 0, hit: 0, ph: 1, tr: null, plan: null, took: false,
-      swT: 0, switch: 0, tOut: 0.2, ts: 1, tsV: 0, since: 9, fresh: 1, dep: 0, trick: '', sw: 0, dpK: 0, vp: null, tk: 0, tkV: 0, lean: 0, sepB: 0, hy: 0, hd: 0, hdV: 0, balG: 0, gk: 1, rl: 0, hold: 0, loadP: 0, stP: 0, pump: 0, crashK: 0, fy: 0, fr: 0, Xs: 0, sink: 0 });
+      swT: 0, switch: 0, switchPose: 0, switchPoseV: 0, tOut: 0.2, ts: 1, tsV: 0, since: 9, fresh: 1, dep: 0, trick: '', sw: 0, dpK: 0, vp: null, tk: 0, tkV: 0, lean: 0, sepB: 0, hy: 0, hd: 0, hdV: 0, balG: 0, gk: 1, rl: 0, hold: 0, loadP: 0, stP: 0, pump: 0, crashK: 0, fy: 0, fr: 0, Xs: 0, sink: 0 });
     G.timeScale = 1; clearQ(fl.q);
   }
   flightReset();
@@ -928,7 +928,11 @@ const Game = (() => {
     // the trunk came up 50 degrees in a seventh of a second, a jolt in arms and head at every take-off. One the player holds is kept, as before)
     fl.pop = S.popT >= 0 || fl.pop && S.air ? 1 : 0; const rdy = MO4 ? Math.max(fl.pop, fl.prep || 0) : 0;
     pose.tuck = sat(spring(fl, 'tk', Math.max(Math.max(S.tuck, pose.tuckHi) * (1 - w) * (1 - rdy), (S.tuckIn || 0) * (1 - q.own)) * (1 - dpK) + q.tuck + 0.45 * fl.soak, 11, kd));
-    pose.air = 0.42 * w * (1 - q.own) + q.air; pose.onSnow = S.contact ? 1 : 0; pose.sw = boardOn() ? fl.switch || 0 : 0;      // (新求解器, 08j_solver.js: whether the skis have snow under them, the physics' own word, not eased)
+    pose.air = 0.42 * w * (1 - q.own) + q.air; pose.onSnow = S.contact ? 1 : 0;
+    // Hand the stance over during the last part of a Switch 180, not on the single frame
+    // where fl.switch is committed. Root yaw is already continuous; this keeps the pelvis,
+    // shoulders, head and front/rear arms continuous across the landing as well.
+    { let swTo = boardOn() && fl.switch ? 1 : 0; if (boardOn() && fl.tr && fl.tr.holdSwitch) { const k = smooth(0.72, 1, fl.ph); swTo = fl.switch ? 1 - k : k; } pose.sw = spring(fl, 'switchPose', swTo, 18, kd); }
     // the body stands where the forces put it. Its inclination follows what the snow is pushing back with (sideways push over load: the
     // angle at which a skier is in balance), not the steering that causes it: so it is into the turn the moment the edges bite, and back
     // over the skis the moment the load comes off. (Over a crest, with no load to speak of, it holds what it had. In the air it stands over

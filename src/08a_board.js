@@ -29,7 +29,7 @@ const Board = (() => {
   function solve(p, sec) {
     sec = sec || K.SEC0;
     const lean = p.lean || 0, edge = p.edge || 0, tuck = sat(p.tuck || 0), air = sat(p.air || 0), fa = clamp(p.fa || 0, -1, 1), press = sat(Math.abs(fa)), nose = Math.max(0, fa), tail = Math.max(0, -fa), sep = p.sep || 0;
-    const sw = p.sw ? 1 : 0, faceSide = sw ? 1 : -1, frontSide = sw ? 1 : -1, shapeLean = sw ? -lean : lean;
+    const sw = sat(Math.abs(p.sw || 0)), faceSide = lerp(-1, 1, sw), shapeLean = lerp(lean, -lean, sw);
     const gL = smooth(0, 1, p.grabL || 0), gR = smooth(0, 1, p.grabR || 0), gM = Math.max(gL, gR), id = sec.idle || null;
     // q.yaw has already reversed the board's local lean in switch. Undo that reversal only for
     // anatomical pose selection, so the same world-side carve uses the regular stance's bend.
@@ -120,12 +120,15 @@ const Board = (() => {
       // (as riders in Steep and on real slopes carry them: arms long and loose, elbows only soft, hands down at hip height and a little out from
       // the body; the front hand leads, over the front knee toward the nose, the back one hangs by the back hip. On the toes both go low and
       // ahead over the toe edge; on the heels they reach forward over the toes to hold the seat's weight; in the air they open out for balance)
-      const front = side === frontSide;
-      let o = front ? [frontSide * 0.24, -0.50, -0.13] : [-frontSide * 0.12, -0.55, -0.03];
-      o[0] += shift * 0.9 + (front ? frontSide * 0.11 : -frontSide * 0.08) * nose + (front ? -frontSide * 0.08 : -frontSide * 0.12) * tail;
-      o[1] += 0.07 * press;
-      o = v3.add(o, v3.mul(front ? [frontSide * 0.06, -0.06, -0.12] : [-frontSide * 0.02, -0.04, -0.10], ts));
-      o = v3.add(o, v3.mul(front ? [-frontSide * 0.06, 0.10, -0.24] : [frontSide * 0.06, 0.12, -0.24], hs));
+      const stanceOffset = frontSide => {
+        const front = side === frontSide;
+        let o = front ? [frontSide * 0.24, -0.50, -0.13] : [-frontSide * 0.12, -0.55, -0.03];
+        o[0] += shift * 0.9 + (front ? frontSide * 0.11 : -frontSide * 0.08) * nose + (front ? -frontSide * 0.08 : -frontSide * 0.12) * tail;
+        o[1] += 0.07 * press;
+        o = v3.add(o, v3.mul(front ? [frontSide * 0.06, -0.06, -0.12] : [-frontSide * 0.02, -0.04, -0.10], ts));
+        return v3.add(o, v3.mul(front ? [-frontSide * 0.06, 0.10, -0.24] : [frontSide * 0.06, 0.12, -0.24], hs));
+      };
+      let o = v3.lerp(stanceOffset(-1), stanceOffset(1), sw);
       o = v3.add(o, v3.mul(side < 0 ? [-0.20, 0.24, -0.02] : [0.22, 0.22, 0.06], air * (1 - gM)));
       o = v3.add(o, v3.mul([side < 0 ? 0.12 : -0.05, 0.05, -0.18], tuck));
       let t = v3.add(sh, fr(hl, o[0], o[1], o[2]));
